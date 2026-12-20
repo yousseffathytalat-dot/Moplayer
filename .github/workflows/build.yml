@@ -1,0 +1,59 @@
+# ضعه في الريبو باسم: .github/workflows/build.yml
+# وارفع جنبه ملف الـ zip بتاع المشروع (MoPlayer v17.zip) في أول الريبو. مفيش حاجة تانية مطلوبة.
+# بيفك أحدث ملف MoPlayer*.zip لوحده ويبني منه. لما تحدّث: ارفع zip جديد (MoPlayer v18.zip) وامسح القديم أو سيبه، بيبني الأحدث رقمًا.
+name: Build APK from zip
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip the project
+        run: |
+          ZIP="$(ls -v MoPlayer*.zip 2>/dev/null | tail -n 1)"
+          if [ -z "$ZIP" ]; then echo "No MoPlayer*.zip in the repo root. Upload the project zip next to .github." >&2; exit 1; fi
+          echo "Building from: $ZIP"
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
+          SETTINGS="$(find "$RUNNER_TEMP/src" -maxdepth 3 -name settings.gradle | head -n 1)"
+          if [ -z "$SETTINGS" ]; then echo "settings.gradle not found inside the zip." >&2; exit 1; fi
+          DIR="$(dirname "$SETTINGS")"
+          chmod +x "$DIR/gradlew"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+
+      # لو الأسرار MO_* متضافة في الريبو بيتوقّع بمفتاحك (والـ debug كمان بنفس المفتاح)، لو لأ الـ release من غير توقيع.
+      - name: Decode keystore (if provided)
+        env:
+          MO_KEYSTORE_B64: ${{ secrets.MO_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$MO_KEYSTORE_B64" ]; then
+            echo "$MO_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mo.jks"
+            echo "MO_STORE_FILE=$RUNNER_TEMP/mo.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build debug + release APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          MO_STORE_PASSWORD: ${{ secrets.MO_STORE_PASSWORD }}
+          MO_KEY_ALIAS: ${{ secrets.MO_KEY_ALIAS }}
+          MO_KEY_PASSWORD: ${{ secrets.MO_KEY_PASSWORD }}
+        run: ./gradlew assembleDebug assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoPlayer-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoPlayer-release-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
