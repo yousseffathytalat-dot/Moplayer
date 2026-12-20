@@ -28,7 +28,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
+      # الـ Android SDK موجود أصلًا على ubuntu-latest. شلت setup-android لأنه بيطلب باكدج قديمة اسمها tools
+      # مبقتش موجودة فبيفشل. هنا بس بنقبل التراخيص عشان Gradle ينزّل أي حاجة ناقصة لوحده.
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
 
       # لو الأسرار MO_* متضافة في الريبو بيتوقّع بمفتاحك (والـ debug كمان بنفس المفتاح)، لو لأ الـ release من غير توقيع.
